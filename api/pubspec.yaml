@@ -1,0 +1,22 @@
+name: api
+description: Servidor SCAN-V2 — recebe lotes, processa OMR, gera PDFs e serve resultados.
+version: 1.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  archive: ^4.5.2
+  banco:
+    path: ../banco
+  dartcv4: 1.1.8
+  folha_detector:
+    path: ../packages/folha_detector
+  pdf: ^3.13.1
+  shelf: ^1.4.3
+  shelf_router: ^1.1.5
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
