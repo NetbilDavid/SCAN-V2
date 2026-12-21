@@ -18,6 +18,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:banco/banco.dart';
 
 import '../arquivos/pdf_generator.dart';
@@ -352,9 +353,24 @@ class LoteStore {
   }
 
   List<Uint8List> _extrairZip(Uint8List bytes) {
-    // TODO: implementar extração de ZIP na feature/api-lotes
-    // Por enquanto, importa o package archive
-    return [bytes];
+    final archive = ZipDecoder().decodeBytes(bytes);
+    final fotos = <Uint8List>[];
+    final arquivos = archive.files.where((f) => !f.isDirectory).toList()
+      ..sort((a, b) => a.name.compareTo(b.name));
+    for (final file in arquivos) {
+      final nome = file.name.toLowerCase();
+      if (nome.startsWith('__macosx') || nome.startsWith('.')) continue;
+      if (!nome.endsWith('.jpg') &&
+          !nome.endsWith('.jpeg') &&
+          !nome.endsWith('.png')) {
+        continue;
+      }
+      final content = file.content;
+      if (content.isNotEmpty) {
+        fotos.add(Uint8List.fromList(content));
+      }
+    }
+    return fotos;
   }
 
   void _guardarLeituraAnterior(int id, Map<String, dynamic> json) {

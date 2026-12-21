@@ -1,18 +1,34 @@
 /// Geração de miniaturas para imagens de folhas.
 ///
 /// Redimensiona imagens mantendo proporção, útil para listagem rápida.
-/// A implementação completa depende do dartcv4 (feature/api-leitura).
 library;
 
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:folha_detector/opencv.dart' as cv;
+
 /// Retorna JPEG redimensionado para [largura] pixels (mantém proporção).
 ///
-/// Retorna `null` se a operação falhar ou o codec não estiver disponível.
-/// TODO: implementar com dartcv4 na feature/api-leitura.
+/// Retorna `null` se a imagem não puder ser lida ou decodificada.
 Uint8List? miniatura(File arquivo, int largura) {
-  // Stub — sem dartcv4 carregado não há como redimensionar.
-  // A rota devolve a imagem original quando miniatura retorna null.
-  return null;
+  final bytes = arquivo.readAsBytesSync();
+  final img = cv.imdecode(bytes, cv.IMREAD_COLOR);
+  if (img.isEmpty) {
+    img.dispose();
+    return null;
+  }
+  if (img.cols <= largura) {
+    img.dispose();
+    return null; // Já é menor — devolve original na rota.
+  }
+  final altura = (largura * img.rows / img.cols).round();
+  final reduzida =
+      cv.resize(img, (largura, altura), interpolation: cv.INTER_AREA);
+  img.dispose();
+  try {
+    return Uint8List.fromList(cv.imencode('.jpg', reduzida).$2);
+  } finally {
+    reduzida.dispose();
+  }
 }
