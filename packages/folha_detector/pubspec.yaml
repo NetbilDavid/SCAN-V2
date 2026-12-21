@@ -1,0 +1,13 @@
+name: folha_detector
+description: Detecção e retificação da folha de gabarito A4 — localiza o papel, encontra os 4 fiduciais nos cantos e corrige a perspectiva.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  dartcv4: 1.1.8
+
+dev_dependencies:
+  lints: ^6.0.0
