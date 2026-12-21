@@ -1,0 +1,40 @@
+/// Molde PNG das bolinhas do gabarito para template matching.
+///
+/// Imagem 260×65 px (4 rotações de 65×65) em escala de cinza.
+/// Cada quadrante representa uma orientação de bolinha impressa,
+/// usada para encaixar e subtrair a tinta impressa do papel.
+library;
+
+/// Lado do patch quadrado de medição (2 × 32 + 1).
+const ladoMolde = 65;
+
+/// PNG base64 com as 4 rotações do molde de bolinha.
+const moldeBolinhasPng =
+    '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'
+    '';

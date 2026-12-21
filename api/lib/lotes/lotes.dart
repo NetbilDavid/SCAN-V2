@@ -20,6 +20,9 @@ import 'dart:typed_data';
 
 import 'package:banco/banco.dart';
 
+import '../leitura/contrato.dart';
+import '../leitura/folha.dart';
+
 class LoteStore {
   final String raiz;
   final Banco? banco;
@@ -337,8 +340,50 @@ class LoteStore {
   }
 
   Future<void> _lerFolhas(int id, int total) async {
-    // TODO: implementar pipeline OMR na feature/api-leitura
-    // Por enquanto, marca como processado sem ler
+    for (var i = 1; i <= total; i++) {
+      final crua = File('$raiz/$id/folha_${_pad(i)}/crua.jpg');
+      if (!crua.existsSync()) continue;
+
+      final resultado = await processarFoto(crua.readAsBytesSync());
+      final dir = Directory('$raiz/$id/folha_${_pad(i)}');
+
+      if (resultado.alinhada != null) {
+        File('${dir.path}/alinhada.png').writeAsBytesSync(resultado.alinhada!);
+      }
+      if (resultado.alta != null) {
+        File('${dir.path}/alta.png').writeAsBytesSync(resultado.alta!);
+      }
+      if (resultado.leitura != null) {
+        File('${dir.path}/leitura.png').writeAsBytesSync(resultado.leitura!);
+      }
+      if (resultado.pdf != null) {
+        File('${dir.path}/gabarito.pdf').writeAsBytesSync(resultado.pdf!);
+      }
+
+      final folha = <String, dynamic>{
+        'numero': i,
+        'ok': resultado.ok,
+        if (!resultado.ok) 'motivo': resultado.motivo,
+        if (resultado.ok)
+          'questoes': [for (final q in resultado.questoes) questaoJson(q)],
+        if (resultado.materias.isNotEmpty) 'materias': resultado.materias,
+        'atualizadoEm': DateTime.now().toIso8601String(),
+      };
+
+      // Atualiza lote.json incrementalmente.
+      final json = _lerJson(id);
+      if (json == null) return;
+      final folhas = (json['folhas'] as List).cast<Map<String, dynamic>>();
+      folhas.removeWhere((f) => f['numero'] == i);
+      folhas.add(folha);
+      folhas.sort((a, b) => (a['numero'] as int).compareTo(b['numero'] as int));
+      _salvarJson(id, json);
+
+      // Espelha no banco.
+      banco?.salvarFolha(id, folha);
+    }
+
+    // Remove flag de releitura.
     final json = _lerJson(id);
     if (json == null) return;
     json.remove('relendo');
