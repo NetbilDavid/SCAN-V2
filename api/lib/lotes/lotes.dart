@@ -20,8 +20,10 @@ import 'dart:typed_data';
 
 import 'package:banco/banco.dart';
 
+import '../arquivos/pdf_generator.dart';
 import '../leitura/contrato.dart';
 import '../leitura/folha.dart';
+import '../leitura/omr_engine.dart';
 
 class LoteStore {
   final String raiz;
@@ -263,10 +265,44 @@ class LoteStore {
   // ── PDF ─────────────────────────────────────────────────────────────────
 
   Future<Uint8List?> pdfDoLote(int id) async {
-    // TODO: implementar geração de PDF consolidado na feature/api-pdf
     final json = _lerJson(id);
     if (json == null) return null;
-    return null;
+    final folhas = (json['folhas'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final lidas = folhas.where((f) => f['ok'] == true).toList();
+    if (lidas.isEmpty) return null;
+
+    final gabaritos = <List<QuestionInfo>>[];
+    final materias = <List<Map<String, dynamic>>>[];
+    for (final f in lidas) {
+      final questoes = (f['questoes'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      gabaritos.add([
+        for (var i = 0; i < questoes.length; i++)
+          QuestionInfo(
+            number: questoes[i]['numero'] as int,
+            column: 0,
+            row: 0,
+            bounds: (0, 0, 0, 0),
+            alternatives: [
+              for (final e in (questoes[i]['alternativas'] as Map? ?? {}).entries)
+                CellInfo(
+                  position: 'ABCDEFGHIJ'.indexOf(e.key as String),
+                  label: e.key as String,
+                  center: (0, 0),
+                  radius: 0,
+                  fillPercent: (e.value as num).toDouble(),
+                  state: questoes[i]['resposta'] == e.key ? 1 : 0,
+                ),
+            ],
+            status: questoes[i]['status'] as String? ?? '',
+            answer: questoes[i]['resposta'] as String? ?? '',
+          ),
+      ]);
+      materias.add(
+        ((f['materias'] as List?) ?? []).cast<Map<String, dynamic>>(),
+      );
+    }
+
+    return gerarPdfLote(gabaritos, materias: materias);
   }
 
   // ── Arquivos ────────────────────────────────────────────────────────────
