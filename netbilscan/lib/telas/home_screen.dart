@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../logica/lote/envio_service.dart';
 import '../logica/server/server_api.dart';
+import 'camera/camera_screen.dart';
 import 'lote_detalhe_screen.dart';
 import 'ui/theme.dart';
 
@@ -34,10 +35,13 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  Future<void> _capturarFoto() async {
-    final foto = await _envio.capturarFoto();
-    if (foto == null) return;
-    await _enviar(() => _envio.enviarFoto(foto));
+  void _abrirCamera() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CameraScreen(api: widget.api),
+      ),
+    ).then((_) => _carregarRecentes());
   }
 
   Future<void> _importarImagens() async {
@@ -110,7 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Card(
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRaio.lg),
-                onTap: _enviando ? null : _capturarFoto,
+                onTap: _enviando ? null : _abrirCamera,
                 child: Padding(
                   padding: const EdgeInsets.all(AppEspaco.xl),
                   child: Column(
