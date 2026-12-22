@@ -18,6 +18,7 @@ import 'package:folha_detector/folha_detector.dart'
     show anchorSize, pageHeight, pageWidth;
 import 'package:folha_detector/opencv.dart' as cv;
 
+import 'cnn_classificador.dart';
 import 'decisao.dart';
 import 'formato.dart';
 import 'marcas.dart';
@@ -872,6 +873,7 @@ ReadResult readAnswers(
   cv.Mat alignedImage,
   StructureResult structure, {
   OMRConfig config = defaultConfig,
+  CnnClassificador? cnn,
 }) {
   final matrix = structure.matrix;
   if (matrix['valid'] != true) {
@@ -926,17 +928,45 @@ ReadResult readAnswers(
 
   // Decide cada questão.
   for (final q in questions) {
+    // Detecção de marcas fora da bolinha (risco embaixo/direita) —
+    // usa métricas do template matching mesmo com CNN ativa, pois
+    // o patch 65×65 não cobre a região externa.
     final fora = letrasComMarcaFora([
       for (final alt in q.alternatives)
         (letra: alt.label, medida: alt.detection)
     ]);
-    final marcas = <Marca>[
-      for (final alt in q.alternatives)
-        if (temTinta(alt.detection))
-          (letra: alt.label, formato: formatoDaMarca(alt.detection!))
-        else if (fora.contains(alt.label))
-          (letra: alt.label, formato: Formato.foraDoPadrao),
-    ];
+
+    final marcas = <Marca>[];
+    for (final alt in q.alternatives) {
+      // CNN: classifica o patch diretamente se disponível e confiante.
+      if (cnn != null && cnn.pronto) {
+        final centro = alt.measurementCenter ?? alt.center;
+        final r = cnn.classificar(gray, centro.$1, centro.$2);
+        if (r != null && r.$2 >= cnnConfiancaMinima) {
+          switch (r.$1) {
+            case ClasseCNN.marcada:
+              marcas.add((letra: alt.label, formato: Formato.preenchimento));
+            case ClasseCNN.invalida:
+              marcas.add((letra: alt.label, formato: Formato.foraDoPadrao));
+            case ClasseCNN.vazia:
+              // Mesmo vazia pela CNN, verifica marcas externas.
+              if (fora.contains(alt.label)) {
+                marcas.add(
+                    (letra: alt.label, formato: Formato.foraDoPadrao));
+              }
+          }
+          continue;
+        }
+      }
+      // Fallback: thresholds do template matching.
+      if (temTinta(alt.detection)) {
+        marcas
+            .add((letra: alt.label, formato: formatoDaMarca(alt.detection!)));
+      } else if (fora.contains(alt.label)) {
+        marcas.add((letra: alt.label, formato: Formato.foraDoPadrao));
+      }
+    }
+
     final d = decidirQuestao(marcas);
     q.status = d.status;
     q.answer = d.resposta;
@@ -1041,7 +1071,14 @@ class SheetAnalysis {
 }
 
 /// Analisa uma folha alinhada: detecta estrutura + lê respostas.
-SheetAnalysis analyzeSheet(Uint8List imageBytes, {bool comPreview = true}) {
+///
+/// Quando [cnn] é fornecido e o modelo está carregado, a classificação
+/// das bolinhas usa a CNN com fallback automático para thresholds.
+SheetAnalysis analyzeSheet(
+  Uint8List imageBytes, {
+  bool comPreview = true,
+  CnnClassificador? cnn,
+}) {
   final image = cv.imdecode(imageBytes, cv.IMREAD_COLOR);
   StructureResult? structure;
   ReadResult? read;
@@ -1051,7 +1088,7 @@ SheetAnalysis analyzeSheet(Uint8List imageBytes, {bool comPreview = true}) {
     final valid = structure.matrix['valid'] == true;
     final issues =
         (structure.matrix['validation_issues'] as List).cast<String>();
-    if (valid) read = readAnswers(image, structure);
+    if (valid) read = readAnswers(image, structure, cnn: cnn);
     return SheetAnalysis(
       valid: valid,
       issues: issues,

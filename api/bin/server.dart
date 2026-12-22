@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:banco/banco.dart';
+import 'package:api/leitura/cnn_classificador.dart';
 import 'package:api/lotes/lotes.dart';
 import 'package:api/rotas/rotas.dart';
 import 'package:shelf/shelf_io.dart' as io;
@@ -16,7 +17,18 @@ Future<void> main(List<String> args) async {
     stderr.writeln('Banco não abriu (a API segue sem ele): $e');
   }
 
-  final store = LoteStore('data/lotes', banco: banco)..retomarPendentes();
+  // CNN: carrega modelo ONNX se disponível.
+  CnnClassificador? cnn;
+  final modeloPath = 'data/modelo_bolinha.onnx';
+  if (File(modeloPath).existsSync()) {
+    cnn = CnnClassificador(modeloPath);
+    print(cnn.pronto
+        ? 'CNN carregada: $modeloPath'
+        : 'CNN: modelo inválido em $modeloPath');
+  }
+
+  final store = LoteStore('data/lotes', banco: banco, cnn: cnn)
+    ..retomarPendentes();
 
   final server = await io.serve(
     criarRotas(store),
