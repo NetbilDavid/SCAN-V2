@@ -1,4 +1,4 @@
-// Serviço de envio de imagens — galeria → ZIP → API.
+// Serviço de envio de imagens — galeria/câmera → ZIP → API.
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -25,7 +25,7 @@ class EnvioService {
     return imagens;
   }
 
-  /// Captura uma única foto com a câmera.
+  /// Captura uma única foto com a câmera via image_picker.
   /// Retorna null se o usuário cancelou.
   Future<XFile?> capturarFoto() async {
     return _picker.pickImage(
@@ -41,21 +41,31 @@ class EnvioService {
     return api.enviarLote(bytes, contentType: 'image/jpeg');
   }
 
-  /// Empacota várias imagens em um ZIP e envia.
+  /// Empacota várias imagens (XFile) em um ZIP e envia.
   Future<Map<String, dynamic>> enviarImagens(List<XFile> imagens) async {
     if (imagens.length == 1) {
       return enviarFoto(imagens.first);
     }
-    final zip = await _criarZip(imagens);
+    final caminhos = imagens.map((x) => x.path).toList();
+    return enviarCaminhos(caminhos);
+  }
+
+  /// Empacota várias imagens (caminhos diretos) em um ZIP e envia.
+  Future<Map<String, dynamic>> enviarCaminhos(List<String> caminhos) async {
+    if (caminhos.length == 1) {
+      final bytes = await File(caminhos.first).readAsBytes();
+      return api.enviarLote(bytes, contentType: 'image/jpeg');
+    }
+    final zip = await _criarZipDeCaminhos(caminhos);
     return api.enviarLote(zip);
   }
 
-  Future<Uint8List> _criarZip(List<XFile> imagens) async {
+  Future<Uint8List> _criarZipDeCaminhos(List<String> caminhos) async {
     final archive = Archive();
-    for (var i = 0; i < imagens.length; i++) {
-      final xfile = imagens[i];
-      final bytes = await File(xfile.path).readAsBytes();
-      final ext = p.extension(xfile.path).toLowerCase();
+    for (var i = 0; i < caminhos.length; i++) {
+      final caminho = caminhos[i];
+      final bytes = await File(caminho).readAsBytes();
+      final ext = p.extension(caminho).toLowerCase();
       final nome = 'folha_${(i + 1).toString().padLeft(3, '0')}$ext';
       archive.addFile(ArchiveFile(nome, bytes.length, bytes));
     }
