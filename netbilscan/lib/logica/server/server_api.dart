@@ -1,11 +1,4 @@
 // Cliente HTTP para a API SCAN-V2.
-//
-// Endpoints:
-//   GET  /saude       → health check
-//   GET  /lotes       → listar lotes
-//   POST /lotes       → enviar lote (ZIP ou JPEG)
-//   PATCH /lotes/:id  → renomear
-//   DELETE /lotes/:id → apagar
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -49,12 +42,108 @@ class LoteResumo {
   factory LoteResumo.fromJson(Map<String, dynamic> json) => LoteResumo(
         id: json['id'] as int,
         nome: (json['nome'] as String?) ?? 'Lote ${json['id']}',
-        criadoEm: json['criadoEm'] as String,
+        criadoEm: (json['criadoEm'] as String?) ?? '',
         total: json['total'] as int? ?? 0,
         lidas: json['lidas'] as int? ?? 0,
         ok: json['ok'] as int? ?? 0,
         erros: json['erros'] as int? ?? 0,
         processando: json['processando'] as bool? ?? false,
+      );
+}
+
+class QuestaoInfo {
+  final int numero;
+  final String? resposta;
+  final String? decisaoHumana;
+  final String status;
+  final Map<String, double> alternativas;
+
+  QuestaoInfo({
+    required this.numero,
+    this.resposta,
+    this.decisaoHumana,
+    required this.status,
+    required this.alternativas,
+  });
+
+  String get respostaFinal => decisaoHumana ?? resposta ?? '';
+
+  factory QuestaoInfo.fromJson(Map<String, dynamic> json) => QuestaoInfo(
+        numero: json['numero'] as int,
+        resposta: json['resposta'] as String?,
+        decisaoHumana: json['decisaoHumana'] as String?,
+        status: (json['status'] as String?) ?? '',
+        alternativas: (json['alternativas'] as Map<String, dynamic>?)
+                ?.map((k, v) => MapEntry(k, (v as num).toDouble())) ??
+            {},
+      );
+}
+
+class FolhaInfo {
+  final int numero;
+  final bool ok;
+  final String? motivo;
+  final List<QuestaoInfo> questoes;
+  final List<String> materias;
+  final String? atualizadoEm;
+
+  FolhaInfo({
+    required this.numero,
+    required this.ok,
+    this.motivo,
+    required this.questoes,
+    required this.materias,
+    this.atualizadoEm,
+  });
+
+  factory FolhaInfo.fromJson(Map<String, dynamic> json) => FolhaInfo(
+        numero: json['numero'] as int,
+        ok: json['ok'] as bool? ?? false,
+        motivo: json['motivo'] as String?,
+        questoes: (json['questoes'] as List?)
+                ?.map((q) =>
+                    QuestaoInfo.fromJson(q as Map<String, dynamic>))
+                .toList() ??
+            [],
+        materias: (json['materias'] as List?)
+                ?.map((m) => m as String)
+                .toList() ??
+            [],
+        atualizadoEm: json['atualizadoEm'] as String?,
+      );
+}
+
+class LoteDetalhe {
+  final int id;
+  final String nome;
+  final String criadoEm;
+  final int total;
+  final bool processando;
+  final List<FolhaInfo> folhas;
+
+  LoteDetalhe({
+    required this.id,
+    required this.nome,
+    required this.criadoEm,
+    required this.total,
+    required this.processando,
+    required this.folhas,
+  });
+
+  int get lidas => folhas.where((f) => f.atualizadoEm != null).length;
+  int get ok => folhas.where((f) => f.ok).length;
+  int get erros => lidas - ok;
+
+  factory LoteDetalhe.fromJson(Map<String, dynamic> json) => LoteDetalhe(
+        id: json['id'] as int,
+        nome: (json['nome'] as String?) ?? 'Lote ${json['id']}',
+        criadoEm: (json['criadoEm'] as String?) ?? '',
+        total: json['total'] as int? ?? 0,
+        processando: json['processando'] as bool? ?? false,
+        folhas: (json['folhas'] as List?)
+                ?.map((f) => FolhaInfo.fromJson(f as Map<String, dynamic>))
+                .toList() ??
+            [],
       );
 }
 
@@ -146,6 +235,57 @@ class ServerApi extends ChangeNotifier {
     final res = await _request('DELETE', '/lotes/$id');
     return res.statusCode == 200;
   }
+
+  // ── Lote detalhe ────────────────────────────────────────────────────────
+
+  Future<LoteDetalhe> buscarLote(int id) async {
+    final res = await _get('/lotes/$id');
+    return LoteDetalhe.fromJson(
+        jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  Future<LoteDetalhe> reprocessar(int id) async {
+    final res = await _request('POST', '/lotes/$id/reprocessar');
+    if (res.statusCode >= 400) {
+      throw ServidorException('Erro ao reprocessar: ${res.statusCode}');
+    }
+    return LoteDetalhe.fromJson(
+        jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  Future<bool> apagarFolha(int loteId, int numero) async {
+    final res =
+        await _request('DELETE', '/lotes/$loteId/folhas/$numero');
+    return res.statusCode == 200;
+  }
+
+  // ── Decisão humana ──────────────────────────────────────────────────────
+
+  Future<QuestaoInfo> decisaoHumana(
+      int loteId, int folhaNum, int questaoNum, String resposta) async {
+    final res = await _request(
+      'POST',
+      '/lotes/$loteId/folhas/$folhaNum/questoes/$questaoNum/decisao',
+      body: jsonEncode({'resposta': resposta}),
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
+    if (res.statusCode >= 400) {
+      throw ServidorException('Erro ao salvar decisão: ${res.statusCode}');
+    }
+    return QuestaoInfo.fromJson(
+        jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  // ── URLs para imagens/PDF ───────────────────────────────────────────────
+
+  String urlImagem(int loteId, int folhaNum, String arquivo,
+      {int? largura}) {
+    final base = '$_endereco/lotes/$loteId/folhas/$folhaNum/$arquivo';
+    if (largura != null) return '$base?largura=$largura';
+    return base;
+  }
+
+  String urlPdf(int loteId) => '$_endereco/lotes/$loteId/pdf';
 
   // ── HTTP helpers ─────────────────────────────────────────────────────────
 
