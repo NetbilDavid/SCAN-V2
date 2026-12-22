@@ -22,6 +22,7 @@ import 'package:archive/archive.dart';
 import 'package:banco/banco.dart';
 
 import '../arquivos/pdf_generator.dart';
+import '../leitura/cnn_classificador.dart';
 import '../leitura/contrato.dart';
 import '../leitura/folha.dart';
 import '../leitura/omr_engine.dart';
@@ -29,8 +30,9 @@ import '../leitura/omr_engine.dart';
 class LoteStore {
   final String raiz;
   final Banco? banco;
+  final CnnClassificador? cnn;
 
-  LoteStore(this.raiz, {this.banco}) {
+  LoteStore(this.raiz, {this.banco, this.cnn}) {
     Directory(raiz).createSync(recursive: true);
   }
 
@@ -396,7 +398,7 @@ class LoteStore {
       final crua = File('$raiz/$id/folha_${_pad(i)}/crua.jpg');
       if (!crua.existsSync()) continue;
 
-      final resultado = await processarFoto(crua.readAsBytesSync());
+      final resultado = await processarFoto(crua.readAsBytesSync(), cnn: cnn);
       final dir = Directory('$raiz/$id/folha_${_pad(i)}');
 
       if (resultado.alinhada != null) {

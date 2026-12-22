@@ -24,6 +24,7 @@ import 'package:folha_detector/folha_detector.dart'
         scaleDetection;
 import 'package:folha_detector/opencv.dart' as cv;
 
+import 'cnn_classificador.dart';
 import 'omr_engine.dart';
 import 'orientacao.dart';
 import '../arquivos/pdf_generator.dart';
@@ -64,7 +65,9 @@ final _altaH = pageHeight * 2;
 // ── API pública ──────────────────────────────────────────────────────────────
 
 /// Processa uma foto JPEG/PNG e retorna o resultado da leitura.
-Future<FolhaResultado> processarFoto(Uint8List foto) async {
+///
+/// Quando [cnn] é fornecido, a classificação das bolinhas usa a CNN.
+Future<FolhaResultado> processarFoto(Uint8List foto, {CnnClassificador? cnn}) async {
   final alinhado = _alinhar(foto);
   if (alinhado == null) {
     return const FolhaResultado(
@@ -90,7 +93,7 @@ Future<FolhaResultado> processarFoto(Uint8List foto) async {
 
   final SheetAnalysis analise;
   try {
-    analise = analyzeSheet(alinhamento.alinhada);
+    analise = analyzeSheet(alinhamento.alinhada, cnn: cnn);
   } catch (e) {
     return FolhaResultado(
       ok: false,
