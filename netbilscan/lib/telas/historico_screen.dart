@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../logica/server/server_api.dart';
+import 'lote_detalhe_screen.dart';
 import 'ui/theme.dart';
 
 class HistoricoScreen extends StatefulWidget {
@@ -127,11 +128,23 @@ class _HistoricoScreenState extends State<HistoricoScreen> {
               )
             : Text(
                 '${lote.ok} ok',
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppColors.ok,
                   fontWeight: FontWeight.w600,
                 ),
               ),
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => LoteDetalheScreen(
+                api: widget.api,
+                loteId: lote.id,
+                loteNome: lote.nome,
+              ),
+            ),
+          ).then((_) => _carregar());
+        },
       ),
     );
   }

@@ -1,12 +1,83 @@
 // Tela inicial — dashboard com ações de captura e atividade recente.
 import 'package:flutter/material.dart';
 
+import '../logica/lote/envio_service.dart';
 import '../logica/server/server_api.dart';
+import 'lote_detalhe_screen.dart';
 import 'ui/theme.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final ServerApi api;
   const HomeScreen({super.key, required this.api});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final EnvioService _envio;
+  List<LoteResumo>? _recentes;
+  bool _enviando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _envio = EnvioService(api: widget.api);
+    _carregarRecentes();
+  }
+
+  Future<void> _carregarRecentes() async {
+    try {
+      final lotes = await widget.api.listarLotes();
+      if (!mounted) return;
+      setState(() => _recentes = lotes.take(5).toList());
+    } catch (_) {}
+  }
+
+  Future<void> _capturarFoto() async {
+    final foto = await _envio.capturarFoto();
+    if (foto == null) return;
+    await _enviar(() => _envio.enviarFoto(foto));
+  }
+
+  Future<void> _importarImagens() async {
+    final imagens = await _envio.selecionarImagens();
+    if (imagens == null) return;
+    await _enviar(() => _envio.enviarImagens(imagens));
+  }
+
+  Future<void> _enviar(
+      Future<Map<String, dynamic>> Function() acao) async {
+    setState(() => _enviando = true);
+    try {
+      final resultado = await acao();
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      await _carregarRecentes();
+      final loteId = resultado['id'] as int;
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LoteDetalheScreen(
+            api: widget.api,
+            loteId: loteId,
+            loteNome: 'Lote $loteId',
+          ),
+        ),
+      ).then((_) => _carregarRecentes());
+    } on ServidorException catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.mensagem)));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _enviando = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Erro: $e')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,16 +86,16 @@ class HomeScreen extends StatelessWidget {
         title: const Text('NetbilScan'),
         actions: [
           ListenableBuilder(
-            listenable: api,
+            listenable: widget.api,
             builder: (_, __) => Padding(
               padding: const EdgeInsets.only(right: AppEspaco.lg),
               child: Chip(
                 avatar: Icon(
-                  api.online ? Icons.cloud_done : Icons.cloud_off,
+                  widget.api.online ? Icons.cloud_done : Icons.cloud_off,
                   size: 18,
-                  color: api.online ? AppColors.ok : AppColors.erro,
+                  color: widget.api.online ? AppColors.ok : AppColors.erro,
                 ),
-                label: Text(api.online ? 'Online' : 'Offline'),
+                label: Text(widget.api.online ? 'Online' : 'Offline'),
               ),
             ),
           ),
@@ -39,25 +110,31 @@ class HomeScreen extends StatelessWidget {
             Card(
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRaio.lg),
-                onTap: () {
-                  // TODO: feature/mobile-camera
-                },
-                child: const Padding(
-                  padding: EdgeInsets.all(AppEspaco.xl),
+                onTap: _enviando ? null : _capturarFoto,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppEspaco.xl),
                   child: Column(
                     children: [
-                      Icon(Icons.camera_alt, size: 48, color: AppColors.primaria),
-                      SizedBox(height: AppEspaco.md),
+                      if (_enviando)
+                        const SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: CircularProgressIndicator(),
+                        )
+                      else
+                        const Icon(Icons.camera_alt,
+                            size: 48, color: AppColors.primaria),
+                      const SizedBox(height: AppEspaco.md),
                       Text(
-                        'Capturar gabarito',
-                        style: TextStyle(
+                        _enviando ? 'Enviando...' : 'Capturar gabarito',
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
                           color: AppColors.texto,
                         ),
                       ),
-                      SizedBox(height: AppEspaco.xs),
-                      Text(
+                      const SizedBox(height: AppEspaco.xs),
+                      const Text(
                         'Fotografe folhas de gabarito para leitura automática',
                         style: TextStyle(color: AppColors.textoFraco),
                         textAlign: TextAlign.center,
@@ -70,9 +147,7 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: AppEspaco.lg),
             // Importar imagens.
             OutlinedButton.icon(
-              onPressed: () {
-                // TODO: feature/mobile-camera — importar imagens
-              },
+              onPressed: _enviando ? null : _importarImagens,
               icon: const Icon(Icons.photo_library_outlined),
               label: const Text('Importar imagens'),
             ),
@@ -87,17 +162,62 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: AppEspaco.md),
-            const Expanded(
-              child: Center(
-                child: Text(
-                  'Nenhum lote enviado ainda',
-                  style: TextStyle(color: AppColors.textoFraco),
-                ),
-              ),
-            ),
+            Expanded(child: _listaRecente()),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _listaRecente() {
+    if (_recentes == null || _recentes!.isEmpty) {
+      return const Center(
+        child: Text(
+          'Nenhum lote enviado ainda',
+          style: TextStyle(color: AppColors.textoFraco),
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: _recentes!.length,
+      separatorBuilder: (_, __) => const SizedBox(height: AppEspaco.sm),
+      itemBuilder: (_, i) {
+        final lote = _recentes![i];
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: lote.processando
+                  ? AppColors.alerta.withAlpha(30)
+                  : (lote.erros > 0
+                      ? AppColors.erro.withAlpha(30)
+                      : AppColors.ok.withAlpha(30)),
+              child: Icon(
+                lote.processando
+                    ? Icons.hourglass_top
+                    : (lote.erros > 0 ? Icons.warning : Icons.check),
+                color: lote.processando
+                    ? AppColors.alerta
+                    : (lote.erros > 0 ? AppColors.erro : AppColors.ok),
+              ),
+            ),
+            title: Text(lote.nome),
+            subtitle: Text('${lote.lidas}/${lote.total} folhas'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => LoteDetalheScreen(
+                    api: widget.api,
+                    loteId: lote.id,
+                    loteNome: lote.nome,
+                  ),
+                ),
+              ).then((_) => _carregarRecentes());
+            },
+          ),
+        );
+      },
     );
   }
 }
